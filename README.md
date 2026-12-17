@@ -1,90 +1,159 @@
-# 📺 Open-Reels Player
+# 📺 Open Reels Player
 
-Un lecteur vidéo minimaliste et Open Source conçu pour visionner des contenus publics (Reels, etc.) sans les distractions des réseaux sociaux.
+A minimalist, open-source player for public short videos (Instagram Reels, YouTube Shorts…) without the noise of social media: no feed algorithm, no account, no forced login. A direct link always points back to the original post so viewers can support the creator.
 
-## ✨ Philosophie
+> 🇫🇷 Un lecteur minimaliste et open source pour regarder des vidéos publiques (Reels, Shorts…) sans les distractions des réseaux sociaux. Voir [la section en français](#-en-français).
 
-Ce projet vise à offrir une expérience de visionnage centrée sur le contenu, sans algorithmes intrusifs, sans tracking et sans nécessité de compte, tout en respectant le travail des créateurs originaux.
+**Live:** https://ertoun.github.io/open-reels-player/ · **Roadmap:** [docs/ROADMAP.md](docs/ROADMAP.md) · **Audit report:** [docs/REPORT.md](docs/REPORT.md) · **Design handbook:** [docs/DESIGN.md](docs/DESIGN.md)
 
-## 🚀 Fonctionnalités
+## Features
 
-- **Curation manuelle** : Créez et partagez des playlists de liens publics.
-- **Privacy-focused** : Pas de stockage de données, pas de cookies tiers.
-- **Direct Link** : Un bouton permet de basculer instantanément sur l'application originale pour soutenir/liker le créateur.
+- **Curated library** managed in an admin panel, with tag filters and search
+- **Personal collection** and **favorites** stored in your browser (no account)
+- **Submissions**: send your personal videos to the public library; an admin approves them
+- **Direct link** to the original post on every video
 
-## ⚖️ Disclaimer (Avertissement Légal)
+## Architecture
 
-Ce logiciel est fourni "en l'état", à des fins éducatives et de démonstration technique.
+```mermaid
+flowchart LR
+  U[Browser] -->|static files| GH[GitHub Pages<br/>React + Vite + Tailwind]
+  U -->|/api/videos, /api/submissions| API[Node / Express API<br/>Render, Docker]
+  U -->|"&lt;video src=/api/stream?url=…&gt;"| API
+  API -->|resolve media URL, cached 20 min| Y[yt-dlp]
+  Y --> P[(Instagram / YouTube…)]
+  API -->|proxy bytes + Range| P
+  API --> DB[(MongoDB Atlas<br/>or local JSON file)]
+```
 
-1. **Propriété intellectuelle** : Ce projet ne stocke aucune vidéo. Tous les flux proviennent directement des serveurs de la plateforme originale. Les droits d'auteur appartiennent exclusivement aux créateurs.
-2. **Usage** : L'utilisateur est responsable de l'usage qu'il fait de cet outil. Nous encourageons vivement les utilisateurs à visiter les liens originaux pour soutenir les créateurs.
-3. **Conditions des plateformes** : Ce projet n'est pas affilié, associé, autorisé ou approuvé par Meta, Instagram ou toute autre plateforme mentionnée.
+| Part | Stack | Folder |
+|---|---|---|
+| Frontend | React 19, Vite 7, Tailwind CSS 4, lucide-react | [`frontend/`](frontend) |
+| API | Node 22, Express 5, yt-dlp, Mongoose 9 | [`backend/`](backend) |
+| Tests | `node:test` + supertest (API), Playwright (end-to-end) | `backend/test`, `frontend/e2e` |
+| CI/CD | GitHub Actions: CI on every PR, Pages deploy on `main` | [`.github/`](.github) |
 
-## ⚖️ Avis Juridique
+```
+frontend/src/
+  App.jsx            layout + app state
+  components/        Header, Player, Sidebar, VideoListItem, VideoForm…
+  hooks/             useLibrary, useLocalStorage, useHashRoute
+  lib/               api.js (API client), video.js (helpers), config.js
+  admin/Admin.jsx    admin panel (lazy-loaded, open with #/admin)
+  index.css          design tokens (@theme)
+backend/src/
+  app.js             Express app (middleware + routes)
+  config.js          every environment variable, with defaults
+  routes/            stream, videos, submissions, auth
+  services/          ytdlp (cache), urlPolicy (allowlist), auth, cookies
+  store/             mongo.js (prod) and json.js (local dev)
+```
 
-**LIMITATION DE RESPONSABILITÉ :** L'auteur de ce logiciel ne pourra être tenu responsable de toute utilisation non conforme aux Conditions Générales d'Utilisation des plateformes tierces. Ce projet utilise des techniques d'affichage standard (framing/embedding) pour les contenus rendus publics par leurs auteurs originaux.
+## Run it locally (2 minutes)
 
-Si vous êtes un ayant-droit et souhaitez qu'un contenu spécifique ne soit plus accessible via cet outil, veuillez noter qu'**aucune donnée n'est hébergée sur ce serveur** ; les demandes de suppression doivent être adressées à la plateforme source où le contenu est initialement stocké.
+You need **Node 22+**, and **yt-dlp** if you want videos to actually play (`pipx install yt-dlp` or `brew install yt-dlp`).
 
-## 📄 Licence
+```bash
+# 1. API: runs without MongoDB, using backend/data/db.json (seeded from playlists.json)
+cd backend
+npm install
+cp .env.example .env        # optional: set ADMIN_PASSWORD to try the admin panel
+npm run dev                 # http://localhost:10000/health
 
-Ce projet est sous licence **MIT**. Consultez le fichier [LICENSE](LICENSE) pour plus de détails.
+# 2. Frontend (in another terminal)
+cd frontend
+npm install
+npm run dev                 # http://localhost:5173/open-reels-player/
+```
 
-## 🤝 Contribution
+The frontend calls `http://localhost:10000` when it runs on localhost. To use another API, set `VITE_API_BASE_URL` in `frontend/.env.local`.
 
-S'agissant d'un projet Open Source, les contributions sont les bienvenues ! N'hésitez pas à ouvrir une "issue" ou à soumettre une "pull request" si vous souhaitez améliorer le lecteur ou signaler un bug.
+Instagram links need a logged-in cookie file: see [Cookies](#cookies). YouTube links usually work without it.
 
----
+### Tests
 
-### EN
+```bash
+cd backend && npm test               # API unit + integration tests
+cd frontend && npm run lint          # ESLint
+cd frontend && npm run test:e2e      # Playwright, API mocked (npx playwright install chromium once)
+```
 
-# 📺 Open-Reels Player
+## Configuration
 
-A minimalist, Open Source video player designed to view public content (Reels, etc.) without the distractions, tracking, or forced logins of social media platforms.
+All backend settings are environment variables; see [`backend/.env.example`](backend/.env.example) for the full list.
 
-## ✨ Philosophy
+| Variable | Required in prod | Purpose |
+|---|---|---|
+| `MONGODB_URI` | ✅ | MongoDB Atlas connection string. Empty = local JSON file |
+| `ADMIN_PASSWORD` | ✅ | Admin panel password. Empty = admin disabled |
+| `ADMIN_TOKEN_SECRET` | ✅ | Random string that signs admin sessions (`openssl rand -hex 32`) |
+| `ALLOWED_ORIGINS` | | Frontend origins allowed by CORS |
+| `ALLOWED_VIDEO_HOSTS` | | Platforms accepted by the player and submissions |
+| `COOKIES_PATH` / `YTDLP_COOKIES_B64` | | Where yt-dlp cookies come from (see below) |
+| `STREAM_CACHE_TTL_MINUTES` | | How long resolved media URLs are reused (default 20) |
 
-This project aims to provide a content-centered viewing experience. No intrusive algorithms, no tracking, and no account required—all while respecting the work of the original creators by providing direct attribution and links.
+Frontend: `VITE_API_BASE_URL` (optional).
 
-## 🚀 Features
+### Cookies
 
-- **Curated Playlists**: Manually managed lists of high-quality public content.
-- **Privacy-Focused**: No data storage, no third-party cookies, and no user tracking.
-- **Direct Support**: A dedicated button allows users to jump to the original app to like, comment, or follow the creator directly.
-- **Lightweight UI**: A clean interface focused purely on the video.
+Instagram only serves Reels to logged-in sessions, so yt-dlp needs a `cookies.txt` (Netscape format) from a logged-in browser.
 
-## 🛠 Technical Stack
+- **Never commit it.** It is in `.gitignore`. Anyone who has it is logged in as that account.
+- Use a **dedicated account**, not a personal one (see issue #34).
+- **On Render:** *Environment → Secret Files →* add `cookies.txt`. The API reads `/etc/secrets/cookies.txt` automatically.
+- Elsewhere: `COOKIES_PATH=/path/to/cookies.txt` or `YTDLP_COOKIES_B64=$(base64 -w0 cookies.txt)`.
+- When videos start failing with "La plateforme a refusé la requête", the cookies have expired: export new ones and replace the secret file. No commit needed.
 
-- **Frontend**: [e.g., React / Next.js]
-- **Streaming Proxy**: Node.js / Express (to handle CORS and Referrer headers).
-- **Extraction**: Powered by Open Source tools to resolve public URLs.
+## Deployment
 
-## ⚖️ Legal Disclaimer
+**Frontend:** every push to `main` that touches `frontend/` builds and publishes to GitHub Pages ([deploy.yml](.github/workflows/deploy.yml)).
 
-**LIMITATION OF LIABILITY:** The author of this software shall not be held responsible for any use that does not comply with the Terms of Service of third-party platforms. This project utilizes standard display techniques (framing/embedding) for content made public by their original creators.
+**API (Render, Docker):**
+1. New *Web Service* from this repo, *Root directory* `backend`, runtime **Docker**
+2. Set `MONGODB_URI`, `ADMIN_PASSWORD`, `ADMIN_TOKEN_SECRET`
+3. Add the `cookies.txt` secret file
+4. Health check path: `/health`
 
-If you are a copyright holder and wish for specific content to no longer be accessible via this tool, please note that **no data is hosted on this server**; removal requests must be directed to the source platform where the content is originally stored.
+## API
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/videos` (alias `/api/playlists`) | | Library, newest first |
+| GET | `/api/stream?url=` | | Proxied video stream (Range supported) |
+| POST | `/api/submissions` | | Suggest a video `{ title, url, tags }` |
+| POST | `/api/auth/login` | | `{ password }` → `{ token, expiresAt }` |
+| POST / PUT / DELETE | `/api/videos[/:id]` | admin | Add / edit / delete one video |
+| GET | `/api/submissions` | admin | Pending submissions |
+| POST | `/api/submissions/:id/approve` | admin | Move a submission to the library |
+| DELETE | `/api/submissions/:id` | admin | Reject a submission |
+| GET | `/health` | | Status: store, cache, cookies |
+
+Errors are JSON: `{ "error": "VIDEO_UNAVAILABLE", "message": "…" }`.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues are labelled by priority (`P0`–`P3`), type, area and effort; the plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## ⚖️ Legal
+
+This project hosts no video. Streams are fetched from the original platform when you press play, and all rights belong to their creators. It is not affiliated with, endorsed or approved by Meta, Instagram or any other platform. Users are responsible for complying with the terms of service of third-party platforms. Since no data is hosted on this server, removal requests must be directed to the source platform where the content is stored. See [legal.md](legal.md).
 
 ## 📄 License
 
-This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
+[MIT](LICENSE)
 
-## 🤝 Contributing
+---
 
-As this is an Open Source project, contributions are welcome! Feel free to open an issue or submit a pull request if you want to improve the player or report a bug.
+## 🇫🇷 En français
 
-## 🚀 Deployment
+**Open Reels Player** est un lecteur vidéo minimaliste et open source pour regarder des contenus publics (Reels, Shorts…) sans algorithme, sans compte et sans distraction, tout en renvoyant vers la publication d'origine pour soutenir les créateurs.
 
-### Frontend (GitHub Pages)
+- **Bibliothèque** gérée par un admin, recherche et filtres par thème
+- **Collection perso** et **favoris** stockés dans le navigateur, sans compte
+- **Soumissions** : proposez vos vidéos à la bibliothèque publique, un admin valide
 
-1. Update `API_BASE_URL` in `App.jsx` to your Render backend URL.
-2. In `frontend/package.json`, add `"homepage": "https://<your-username>.github.io/open-reels-player"`.
-3. Run `npm run build`.
-4. Deploy the `dist` folder to GitHub Pages.
+**Lancer en local :** `cd backend && npm install && npm run dev`, puis `cd frontend && npm install && npm run dev`. Aucune base de données n'est nécessaire en local.
 
-### Backend (Render)
+**Avertissement :** ce projet n'héberge aucune vidéo ; les flux proviennent de la plateforme d'origine et les droits appartiennent à leurs auteurs. Projet non affilié à Meta / Instagram. L'utilisateur est responsable du respect des conditions d'utilisation des plateformes tierces.
 
-1. Create a new Web Service on Render.
-2. Build Command: `npm install`
-3. Start Command: `node server.js`
-4. **Environment**: Ensure `yt-dlp` is available in the environment (Render usually has it or you can use a custom Dockerfile).
+Licence [MIT](LICENSE).
