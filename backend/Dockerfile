@@ -1,5 +1,5 @@
 # Open Reels Player API
-FROM node:22-slim
+FROM node:26-slim
 
 # yt-dlp needs Python; ffmpeg compresses stored videos and merges downloads. Pin it so builds are reproducible; bump it when
 # Instagram changes break extraction (Dependabot can't, so check monthly).
