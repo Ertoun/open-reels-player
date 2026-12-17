@@ -33,7 +33,7 @@
 
 ## 3. What was done
 
-Seven commits on `claude/jolly-cray-7lnswa`, all checked:
+Eight commits on `claude/jolly-cray-7lnswa`, all checked:
 
 | Area | Change | Checked with |
 |---|---|---|
@@ -60,7 +60,7 @@ Seven commits on `claude/jolly-cray-7lnswa`, all checked:
    - *Secret Files* → `cookies.txt` with fresh cookies, ideally from a dedicated account
    - Check the service runs with **Docker** from `backend/` (the Dockerfile changed to Node 22)
 3. **Merge** the branch. Without step 2, the admin panel is disabled and Instagram videos fail: nothing breaks silently, `/health` shows `admin: false` / `cookies: false`.
-4. **Purge history** (#5) with `git filter-repo`, force-push, then enable *Settings → Code security → Secret scanning* and *Push protection*.
+4. **Purge history** (#5) with `git filter-repo`, force-push, then enable *Settings → Code security → Secret scanning*, *Push protection* and *Private vulnerability reporting* (CONTRIBUTING.md points security reports there). These settings can't be changed through the API access used for this work.
 5. **Decide on analytics** (#11).
 6. Optional: create a GitHub Projects board from the roadmap.
 
