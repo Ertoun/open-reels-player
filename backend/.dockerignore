@@ -1,0 +1,13 @@
+node_modules
+npm-debug.log
+.env
+.env.*
+!.env.example
+cookies.txt
+*.pem
+test
+data/db.json
+Dockerfile
+.dockerignore
+data/media
+scripts

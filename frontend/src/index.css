@@ -1,19 +1,49 @@
 @import "tailwindcss";
 
-:root {
-  --background: #0f0f0f;
-  --foreground: #ffffff;
-  --accent: #ff0000; /* Simple Red */
+/*
+ * Design tokens (issue #20).
+ * Change a value here and every component follows. Tailwind turns each
+ * --color-* into utilities: bg-surface, text-accent, border-accent-soft/20…
+ * Values match the current look exactly; the redesign will replace them.
+ */
+@theme {
+  /* Surfaces, from back to front */
+  --color-bg: #0f0f0f; /* page background */
+  --color-surface-sunken: #0a0a0a; /* player, footer */
+  --color-surface: #141414; /* sidebar */
+  --color-surface-raised: #1a1a1a; /* inputs, cards */
+
+  /* Brand */
+  --color-accent: oklch(57.7% 0.245 27.325); /* = red-600 */
+  --color-accent-soft: oklch(63.7% 0.237 25.331); /* = red-500 */
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family:
-    "Inter",
-    system-ui,
-    -apple-system,
-    sans-serif;
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: #fff;
+  }
+
+  /* Visible focus for keyboard users only (issue #22). */
+  :focus-visible {
+    outline: 2px solid var(--color-accent-soft);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 /* Custom scrollbar utility */
@@ -32,15 +62,4 @@ body {
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.2);
-}
-
-/* Hide scrollbar for Chrome, Safari and Opera */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* Hide scrollbar for IE, Edge and Firefox */
-.no-scrollbar {
-  -ms-overflow-style: none; /* IE and Edge */
-  scrollbar-width: none; /* Firefox */
 }
