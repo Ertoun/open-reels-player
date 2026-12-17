@@ -1,7 +1,35 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { parseTags } from '../lib/video';
-import { Lock, LogIn, Plus, Trash2, Edit3, Save, X, LogOut, Video, LayoutList, LayoutGrid, Play, Eye, EyeOff, Search, Check, Inbox } from 'lucide-react';
+
+const MEDIA_LABEL = {
+  ready: ['Stored', 'bg-green-500/10 text-green-400 border-green-500/20'],
+  processing: ['Downloading…', 'bg-blue-500/10 text-blue-300 border-blue-500/20'],
+  failed: ['Download failed', 'bg-accent-soft/10 text-red-300 border-accent-soft/20'],
+  none: ['Live stream only', 'bg-white/5 text-gray-400 border-white/10'],
+};
+
+/** Shows whether the server holds a compressed copy of the video. */
+function MediaStatus({ video, onRetry }) {
+  const status = video.media?.status || 'none';
+  const [label, cls] = MEDIA_LABEL[status] || MEDIA_LABEL.none;
+  const size = video.media?.size ? ` · ${(video.media.size / 1e6).toFixed(1)} MB` : '';
+  return (
+    <div className="flex items-center gap-2 mt-2">
+      <span className={`text-[10px] px-2 py-0.5 rounded border ${cls}`} title={video.media?.error || ''}>
+        {label}
+        {status === 'ready' ? size : ''}
+        {status === 'failed' && video.media?.error ? ` (${video.media.error})` : ''}
+      </span>
+      {(status === 'failed' || status === 'none') && (
+        <button onClick={onRetry} className="text-[10px] text-gray-400 hover:text-white underline" aria-label={`Download “${video.title}” again`}>
+          {status === 'failed' ? 'Retry' : 'Store now'}
+        </button>
+      )}
+    </div>
+  );
+}
+import { Download, Lock, LogIn, Plus, Trash2, Edit3, Save, X, LogOut, Video, LayoutList, LayoutGrid, Play, Eye, EyeOff, Search, Check, Inbox } from 'lucide-react';
 
 const TOKEN_KEY = 'adminToken';
 
@@ -111,6 +139,25 @@ const Admin = ({ onBack }) => {
       const { video } = await api.approveSubmission(token, id);
       setPendingVideos((prev) => prev.filter((v) => v.id !== id));
       setPlaylists((prev) => [video, ...prev]);
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const handleIngest = async (id) => {
+    try {
+      await api.ingestVideo(token, id);
+      setPlaylists((prev) => prev.map((v) => (v.id === id ? { ...v, media: { status: 'processing' } } : v)));
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const handleIngestMissing = async () => {
+    try {
+      const { queued } = await api.ingestMissing(token);
+      setError('');
+      alert(`${queued} vidéo(s) en cours de téléchargement. Recharge la page dans quelques minutes.`);
     } catch (err) {
       fail(err);
     }
@@ -329,6 +376,13 @@ const Admin = ({ onBack }) => {
                         />
                     </div>
                     <button
+                        onClick={handleIngestMissing}
+                        className="py-3 px-5 bg-gray-800 text-white rounded-xl hover:bg-gray-700 transition-all flex items-center justify-center gap-2 font-bold"
+                        title="Download and store every video that isn't stored yet"
+                    >
+                        <Download className="w-5 h-5" /> Store missing
+                    </button>
+                    <button
                         onClick={() => setEditingVideo({})}
                         className="py-3 px-6 bg-white text-black rounded-xl hover:bg-gray-200 transition-all flex items-center justify-center gap-2 font-bold shadow-lg"
                     >
@@ -347,6 +401,7 @@ const Admin = ({ onBack }) => {
                                 <div className="flex-1 min-w-0 pr-4">
                                     <h4 className="font-bold text-white truncate">{video.title}</h4>
                                     <p className="text-xs text-blue-400 truncate mt-0.5">{video.url}</p>
+                                    <MediaStatus video={video} onRetry={() => handleIngest(video.id)} />
                                     <div className="flex gap-2 mt-2">
                                         {parseTags(video.tags).map(tag => (
                                             <span key={tag} className="text-[10px] bg-white/10 px-2 py-0.5 rounded text-gray-400">{tag}</span>

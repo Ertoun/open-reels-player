@@ -1,6 +1,6 @@
 # Roadmap: Kanban
 
-Updated 17 December 2026. Every card is a GitHub issue. Effort is the time one person needs: **S** ≤ ½ day · **M** 1–2 days · **L** 3–5 days · **XL** 1–2 weeks. 🎨 = needs the designer, 👤 = only the owner can do it.
+Updated 17 December 2026. Stored videos (download once, compress, serve as files) are merged: see [MEDIA.md](MEDIA.md); #39 is the legal follow-up. Every card is a GitHub issue. Effort is the time one person needs: **S** ≤ ½ day · **M** 1–2 days · **L** 3–5 days · **XL** 1–2 weeks. 🎨 = needs the designer, 👤 = only the owner can do it.
 
 ## Board
 
@@ -27,7 +27,7 @@ Updated 17 December 2026. Every card is a GitHub issue. Effort is the time one p
 | | | | | #26 Admin route + 401 | |
 | | | | | #27 localStorage crash | |
 
-Partly done on the branch (groundwork in place, card stays in its sprint): #20 tokens file, #22 labels/focus/motion, #25 API error codes and library loading states, #37 Playwright suite.
+Partly done (groundwork in place, card stays in its sprint): #23 thumbnails come with stored videos, #20 tokens file, #22 labels/focus/motion, #25 API error codes and library loading states, #37 Playwright suite.
 
 ## Sprint details
 
@@ -39,6 +39,7 @@ Nothing else matters until this is done: the repository is public and currently 
 3. Merge the branch `claude/jolly-cray-7lnswa` → Render redeploys the API, GitHub Pages redeploys the frontend
 4. Purge history and enable secret scanning (#5)
 5. Decide on analytics (#11)
+6. Stored videos: create the R2 bucket, set `MEDIA_STORAGE=s3` + `S3_*`, run `node scripts/ingest.js --browser chrome` once. Update the legal text first (#39). See [MEDIA.md](MEDIA.md)
 
 ### 📋 Sprint 1: Design foundation (≈ 2 weeks · designer 6–7 days, dev 5–6 days)
 Goal: a design system in code, so the redesign is token and component work instead of rewriting class strings.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Heart, Info, Loader2, Play } from 'lucide-react';
-import { streamUrl } from '../lib/api';
+import { playbackUrl } from '../lib/api';
 import { playbackErrorMessage } from '../lib/video';
 
 /** Asks the API why a stream failed, to show a precise message. */
@@ -87,7 +87,8 @@ export default function Player({ video, playToggle, visible, onShow, isFavorite,
   const [retry, setRetry] = useState({ id: null, n: 0 });
   // Retries only count for the video they were made on.
   const attempt = retry.id === video?.id ? retry.n : 0;
-  const src = video ? `${streamUrl(video.url)}${attempt ? `&retry=${attempt}` : ''}` : '';
+  const base = video ? playbackUrl(video) : '';
+  const src = base && attempt ? `${base}${base.includes('?') ? '&' : '?'}retry=${attempt}` : base;
 
   // Clicking the selected video again toggles play/pause.
   useEffect(() => {

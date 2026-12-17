@@ -9,12 +9,16 @@ const { streamRouter } = require("./routes/stream");
 const { videosRouter } = require("./routes/videos");
 const { submissionsRouter } = require("./routes/submissions");
 const { authRouter } = require("./routes/auth");
+const { mediaRouter, presenter } = require("./routes/media");
 
 /**
  * Builds the Express app. Dependencies are injected so tests can run it with
  * a temporary JSON store and a fake yt-dlp.
  */
-function createApp({ config, store, auth, resolver, fetchImpl, log = console }) {
+const NO_STORAGE = { kind: "none", enabled: false, publicUrl: () => null };
+const NO_INGEST = { enabled: false, enqueue: () => false, enqueueMissing: async () => 0, stats: () => ({}) };
+
+function createApp({ config, store, auth, resolver, fetchImpl, storage = NO_STORAGE, ingester = NO_INGEST, log = console }) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -37,14 +41,16 @@ function createApp({ config, store, auth, resolver, fetchImpl, log = console }) 
   app.use(express.json({ limit: "100kb" }));
 
   const { allowedVideoHosts, rateLimits } = config;
+  const present = presenter(storage);
 
   app.use("/api/stream", streamRouter({ resolver, allowedVideoHosts, fetchImpl, limiter: limiter(rateLimits.stream) }));
-  app.use("/api/videos", videosRouter({ store, auth, allowedVideoHosts }));
+  app.use("/api/videos", videosRouter({ store, auth, allowedVideoHosts, ingester, storage, present }));
   // Backwards compatible read endpoint used by older frontends.
-  app.get("/api/playlists", async (_req, res) => res.json(await store.listVideos()));
+  app.get("/api/playlists", async (_req, res) => res.json((await store.listVideos()).map(present)));
+  app.use("/api/media", mediaRouter({ store, storage, ingester, auth }));
   app.use(
     "/api/submissions",
-    submissionsRouter({ store, auth, allowedVideoHosts, limiter: limiter(rateLimits.submissions) }),
+    submissionsRouter({ store, auth, allowedVideoHosts, limiter: limiter(rateLimits.submissions), ingester, present }),
   );
   app.use("/api/auth", authRouter({ auth, limiter: limiter(rateLimits.login) }));
 
@@ -55,6 +61,8 @@ function createApp({ config, store, auth, resolver, fetchImpl, log = console }) 
       database: store.status(),
       provider: "yt-dlp",
       admin: auth.enabled,
+      mediaStorage: storage.kind,
+      ingest: ingester.stats(),
       ...resolver.stats(),
     });
   });

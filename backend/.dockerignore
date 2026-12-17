@@ -9,3 +9,5 @@ test
 data/db.json
 Dockerfile
 .dockerignore
+data/media
+scripts

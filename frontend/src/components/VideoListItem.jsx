@@ -1,11 +1,13 @@
 import { Edit3, Heart, Trash2 } from 'lucide-react';
 import { isYouTube, parseTags } from '../lib/video';
+import { thumbnailUrl } from '../lib/api';
 
 /**
  * One row of the list. The row is a <div>: the main <button> plays the
  * video and the action buttons are its siblings (buttons can't be nested).
  */
 export default function VideoListItem({ video, active, favorite, onSelect, onToggleFavorite, onEdit, onDelete }) {
+  const thumb = thumbnailUrl(video);
   return (
     <div
       className={`w-full rounded-xl transition-all duration-300 group relative border ${
@@ -18,6 +20,14 @@ export default function VideoListItem({ video, active, favorite, onSelect, onTog
         className="w-full text-left p-2 flex gap-3 rounded-xl"
         aria-current={active ? 'true' : undefined}
       >
+        {thumb && (
+          <img
+            src={thumb}
+            alt=""
+            loading="lazy"
+            className="w-9 aspect-[9/16] object-cover rounded-md bg-white/5 shrink-0"
+          />
+        )}
         <div className="flex flex-col flex-1 pr-14 min-w-0">
           <h4
             className={`font-bold text-[13px] line-clamp-1 transition-colors leading-tight mb-1.5 ${

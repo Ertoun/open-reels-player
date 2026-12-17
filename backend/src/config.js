@@ -50,6 +50,24 @@ function loadConfig(env = process.env) {
     cookiesPath: env.COOKIES_PATH || "",
     cookiesB64: env.YTDLP_COOKIES_B64 || "",
 
+    // Hosted media: download once, compress, serve as a file (see docs/MEDIA.md).
+    mediaStorage: (env.MEDIA_STORAGE || "none").toLowerCase(), // none | local | s3
+    mediaDir: env.MEDIA_DIR || path.join(__dirname, "..", "data", "media"),
+    autoIngest: env.AUTO_INGEST !== "false",
+    mediaMaxHeight: int(env.MEDIA_MAX_HEIGHT, 720),
+    mediaCrf: int(env.MEDIA_CRF, 28),
+    ffmpegBin: env.FFMPEG_BIN || "ffmpeg",
+    ffprobeBin: env.FFPROBE_BIN || "ffprobe",
+    cookiesFromBrowser: env.YTDLP_COOKIES_FROM_BROWSER || "",
+    s3: {
+      endpoint: env.S3_ENDPOINT || "",
+      region: env.S3_REGION || "auto",
+      bucket: env.S3_BUCKET || "",
+      accessKeyId: env.S3_ACCESS_KEY_ID || "",
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY || "",
+      publicBaseUrl: env.MEDIA_PUBLIC_BASE_URL || "",
+    },
+
     // Rate limits (requests per window per IP)
     rateLimits: {
       stream: { windowMs: 60_000, max: int(env.RATE_LIMIT_STREAM_PER_MIN, 120) },

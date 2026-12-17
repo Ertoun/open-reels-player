@@ -95,3 +95,19 @@ test('shows a retry button when the library fails to load', async ({ page, api }
   await page.getByRole('button', { name: 'Réessayer' }).click();
   await expect(page.getByRole('button', row('Technique de passe'))).toBeVisible();
 });
+
+test('a stored video plays from its file and shows a thumbnail', async ({ page, api }) => {
+  const stored = {
+    ...VIDEOS[0],
+    media: { status: 'ready', url: '/api/media/1/video.mp4?v=1', thumbnailUrl: '/api/media/1/thumb.jpg?v=1', height: 720 },
+  };
+  api.on('/api/videos', (route) => route.fulfill({ json: [stored, ...VIDEOS.slice(1)] }));
+  const pixel = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AL//Z', 'base64');
+  api.on('/api/media/1/thumb.jpg', (route) => route.fulfill({ body: pixel, contentType: 'image/jpeg' }));
+  api.on('/api/media/1/video.mp4', (route) => route.fulfill({ status: 404, json: { error: 'MEDIA_MISSING' } }));
+  await page.goto('./');
+  await expect(page.locator('img[src$="/api/media/1/thumb.jpg?v=1"]')).toHaveCount(1);
+  await page.getByRole('button', row('Technique de passe')).click();
+  await expect(page.locator('video')).toHaveAttribute('src', 'http://localhost:10000/api/media/1/video.mp4?v=1');
+  expect(api.calls.some((c) => c.path === '/api/stream')).toBe(false);
+});

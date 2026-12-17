@@ -33,8 +33,19 @@ async function request(path, { method = 'GET', body, token, signal } = {}) {
   return data;
 }
 
-/** URL the <video> element plays: the backend proxies the platform stream. */
+/** Live proxy of the platform stream (fallback when no stored copy exists). */
 export const streamUrl = (videoUrl) => `${API_BASE_URL}/api/stream?url=${encodeURIComponent(videoUrl)}`;
+
+const absolute = (url) => (url && url.startsWith('/') ? `${API_BASE_URL}${url}` : url);
+
+/**
+ * What the <video> element plays: the stored, compressed copy when the server
+ * has one (fast, no cookies needed), otherwise the live proxy.
+ */
+export const playbackUrl = (video) =>
+  video.media?.status === 'ready' && video.media.url ? absolute(video.media.url) : streamUrl(video.url);
+
+export const thumbnailUrl = (video) => (video.media?.status === 'ready' ? absolute(video.media.thumbnailUrl) : undefined);
 
 export const api = {
   listVideos: (opts) => request('/api/videos', opts),
@@ -49,4 +60,6 @@ export const api = {
   listSubmissions: (token) => request('/api/submissions', { token }),
   approveSubmission: (token, id) => request(`/api/submissions/${encodeURIComponent(id)}/approve`, { method: 'POST', token }),
   rejectSubmission: (token, id) => request(`/api/submissions/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
+  ingestVideo: (token, id) => request(`/api/media/${encodeURIComponent(id)}/ingest`, { method: 'POST', token }),
+  ingestMissing: (token) => request('/api/media/ingest-missing', { method: 'POST', token }),
 };

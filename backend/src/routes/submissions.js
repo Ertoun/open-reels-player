@@ -5,7 +5,7 @@ const { HttpError } = require("../services/errors");
 const { validateVideoInput } = require("../services/validate");
 
 /** Public submission queue, moderated by the admin. */
-function submissionsRouter({ store, auth, allowedVideoHosts, limiter }) {
+function submissionsRouter({ store, auth, allowedVideoHosts, limiter, ingester, present }) {
   const router = express.Router();
   const admin = auth.requireAdmin();
 
@@ -28,7 +28,8 @@ function submissionsRouter({ store, auth, allowedVideoHosts, limiter }) {
   const approve = async (id, res) => {
     const video = await store.approveSubmission(id);
     if (!video) throw new HttpError(404, "NOT_FOUND", "Submission not found.");
-    res.json({ success: true, video });
+    ingester.enqueue(video.id);
+    res.json({ success: true, video: present(video) });
   };
 
   router.post("/:id/approve", admin, (req, res) => approve(req.params.id, res));

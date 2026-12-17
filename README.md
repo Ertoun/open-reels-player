@@ -12,6 +12,7 @@ A minimalist, open-source player for public short videos (Instagram Reels, YouTu
 - **Personal collection** and **favorites** stored in your browser (no account)
 - **Submissions**: send your personal videos to the public library; an admin approves them
 - **Direct link** to the original post on every video
+- **Stored videos** (optional): each library video is downloaded once, compressed and served as a file, so playback doesn't depend on Instagram cookies. See [docs/MEDIA.md](docs/MEDIA.md)
 
 ## Architecture
 
@@ -20,9 +21,10 @@ flowchart LR
   U[Browser] -->|static files| GH[GitHub Pages<br/>React + Vite + Tailwind]
   U -->|/api/videos, /api/submissions| API[Node / Express API<br/>Render, Docker]
   U -->|"&lt;video src=/api/stream?url=…&gt;"| API
-  API -->|resolve media URL, cached 20 min| Y[yt-dlp]
+  API -->|stored copy| S[(Cloudflare R2<br/>compressed MP4 + thumbnail)]
+  API -.->|fallback: live proxy, cached 20 min| Y[yt-dlp]
   Y --> P[(Instagram / YouTube…)]
-  API -->|proxy bytes + Range| P
+  ING[Ingest: yt-dlp + ffmpeg<br/>server queue or your computer] --> S
   API --> DB[(MongoDB Atlas<br/>or local JSON file)]
 ```
 
@@ -91,10 +93,13 @@ All backend settings are environment variables; see [`backend/.env.example`](bac
 | `ALLOWED_VIDEO_HOSTS` | | Platforms accepted by the player and submissions |
 | `COOKIES_PATH` / `YTDLP_COOKIES_B64` | | Where yt-dlp cookies come from (see below) |
 | `STREAM_CACHE_TTL_MINUTES` | | How long resolved media URLs are reused (default 20) |
+| `MEDIA_STORAGE` + `S3_*` | | Stored videos: `none` (default), `local` or `s3`. See [docs/MEDIA.md](docs/MEDIA.md) |
 
 Frontend: `VITE_API_BASE_URL` (optional).
 
 ### Cookies
+
+> With stored videos ([docs/MEDIA.md](docs/MEDIA.md)), cookies are only needed to download each video once, and `node scripts/ingest.js --browser chrome` reads them from your browser, so there's nothing to export or renew.
 
 Instagram only serves Reels to logged-in sessions, so yt-dlp needs a `cookies.txt` (Netscape format) from a logged-in browser.
 
@@ -126,7 +131,9 @@ Instagram only serves Reels to logged-in sessions, so yt-dlp needs a `cookies.tx
 | GET | `/api/submissions` | admin | Pending submissions |
 | POST | `/api/submissions/:id/approve` | admin | Move a submission to the library |
 | DELETE | `/api/submissions/:id` | admin | Reject a submission |
-| GET | `/health` | | Status: store, cache, cookies |
+| GET | `/api/media/:id/video.mp4`, `/thumb.jpg` | | Stored copy (Range supported, or redirect to the CDN) |
+| POST | `/api/media/:id/ingest`, `/api/media/ingest-missing` | admin | (Re)download and store videos |
+| GET | `/health` | | Status: store, cache, cookies, media queue |
 
 Errors are JSON: `{ "error": "VIDEO_UNAVAILABLE", "message": "…" }`.
 
@@ -136,7 +143,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Issues are labelled by priority (`P0`–
 
 ## ⚖️ Legal
 
-This project hosts no video. Streams are fetched from the original platform when you press play, and all rights belong to their creators. It is not affiliated with, endorsed or approved by Meta, Instagram or any other platform. Users are responsible for complying with the terms of service of third-party platforms. Since no data is hosted on this server, removal requests must be directed to the source platform where the content is stored. See [legal.md](legal.md).
+By default (`MEDIA_STORAGE=none`) this project hosts no video: streams are fetched from the original platform when you press play, and all rights belong to their creators. It is not affiliated with, endorsed or approved by Meta, Instagram or any other platform. Users are responsible for complying with the terms of service of third-party platforms. Since no data is hosted on this server, removal requests must be directed to the source platform where the content is stored. See [legal.md](legal.md). Enabling stored videos changes this; update the legal text first (#39).
 
 ## 📄 License
 

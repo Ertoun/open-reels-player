@@ -12,6 +12,24 @@ const toJSON = {
   },
 };
 
+// Stored copy of the video (see services/ingest.js).
+const mediaSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: ["none", "processing", "ready", "failed"], default: "none" },
+    key: String,
+    thumbKey: String,
+    sourceUrl: String,
+    size: Number,
+    width: Number,
+    height: Number,
+    duration: Number,
+    error: String,
+    message: String,
+    updatedAt: Date,
+  },
+  { _id: false },
+);
+
 const videoSchema = new mongoose.Schema(
   {
     id: { type: String, default: () => crypto.randomUUID(), index: true },
@@ -19,6 +37,7 @@ const videoSchema = new mongoose.Schema(
     url: { type: String, required: true },
     tags: { type: String, default: "" },
     addedAt: { type: Date, default: Date.now },
+    media: { type: mediaSchema, default: undefined },
   },
   { toJSON },
 );
