@@ -1,27 +1,29 @@
-# Utilise une image Node.js stable
-FROM node:18
+# Open Reels Player API
+FROM node:22-slim
 
-# Installe Python et yt-dlp (dépendances système)
-RUN apt-get update && apt-get install -y \
-    python3 \
-    python3-pip \
+# yt-dlp needs Python. Pin it so builds are reproducible; bump it when
+# Instagram changes break extraction (Dependabot can't, so check monthly).
+ARG YTDLP_VERSION=2026.12.12
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates \
+    && pip3 install --no-cache-dir --break-system-packages "yt-dlp==${YTDLP_VERSION}" \
+    && apt-get purge -y python3-pip && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
-# Installe yt-dlp via pip en ignorant la restriction système
-RUN pip3 install --no-cache-dir --break-system-packages yt-dlp
-
-# Crée le dossier de l'app
+ENV NODE_ENV=production \
+    PORT=10000
 WORKDIR /usr/src/app
 
-# Copie les fichiers package.json et installe les libs Node
 COPY package*.json ./
-RUN npm install
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Copie le reste du code
-COPY . .
+COPY --chown=node:node . .
 
-# Expose le port (Render utilise souvent le port 10000 par défaut)
+# Never run as root.
+USER node
 EXPOSE 10000
 
-# Lance l'application
-CMD [ "node", "server.js" ]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "server.js"]
