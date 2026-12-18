@@ -50,15 +50,15 @@ function createIngester({
 
   const setMedia = (id, media) => store.updateVideo(id, { media: { ...media, updatedAt: new Date().toISOString() } });
 
-  // Instagram sometimes lists audio-only streams without codec info, so the
-  // first selector can pick audio twice and produce a file with no picture.
-  // Each download is checked for a video track; if there is none the next
-  // selector is tried.
+  // Instagram lists some video formats with an "unknown" codec; yt-dlp
+  // rates those best, and the files it gets have no usable video track.
+  // So formats with a known H.264 codec come first, every download is
+  // checked for a video track, and the next selector is tried if it has none.
   const FORMAT_ATTEMPTS = [
+    "bv[vcodec^=avc][height<=1080]+ba/b[vcodec^=avc][height<=1080]",
     "bv*[height<=1080]+ba/b[height<=1080]/b",
-    "b[vcodec!=none]/b",
     "bv[vcodec!=none]+ba/bv[vcodec!=none]",
-    "bv[ext=mp4]+ba/bv[ext=mp4]",
+    "b",
   ];
 
   async function download(url, dir) {
