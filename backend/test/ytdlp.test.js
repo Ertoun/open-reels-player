@@ -68,3 +68,12 @@ test("the command line in err.message (which mentions --cookies) does not skew c
   const r = createResolver({ run, log: silent });
   await assert.rejects(r.resolve("https://x/z"), (e) => e.code === "RESOLVE_FAILED");
 });
+
+test("Instagram's 'not available, rate-limit reached or login required' is an auth problem", async () => {
+  const err = Object.assign(new Error("x"), {
+    stderr: "ERROR: [Instagram] DU3llLqDN3r: Requested content is not available, rate-limit reached or login required. Use --cookies-from-browser or --cookies for the authentication.",
+  });
+  const { run } = fakeRun([err]);
+  const r = createResolver({ run, log: silent });
+  await assert.rejects(r.resolve("https://x/ig"), (e) => e.code === "PLATFORM_AUTH");
+});

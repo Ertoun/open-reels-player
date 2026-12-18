@@ -33,13 +33,26 @@ function sampleClip(dir) {
   return file;
 }
 
-async function setup({ ytdlpFails = false } = {}) {
+function audioOnlyClip(dir) {
+  const file = path.join(dir, "audio-only.mp4");
+  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=2", "-c:a", "aac", file]);
+  return file;
+}
+
+function oddHeightClip(dir) {
+  const file = path.join(dir, "odd.mp4");
+  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=541x719:rate=25:duration=2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv444p", file]);
+  return file;
+}
+
+async function setup({ ytdlpFails = false, downloads } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orp-media-"));
   const config = loadConfig({ ADMIN_PASSWORD: "pw", ADMIN_TOKEN_SECRET: "k", DATA_DIR: dir, MEDIA_STORAGE: "local", MEDIA_DIR: path.join(dir, "media") });
   const store = createJsonStore({ dataDir: dir });
   await store.connect();
   const storage = createStorage(config, silent);
   const sample = sampleClip(dir);
+  const queue = downloads ? downloads(dir) : null;
   const calls = [];
   // Real ffmpeg; yt-dlp replaced by a copy of the sample clip.
   const exec = (bin, args, opts) =>
@@ -47,7 +60,7 @@ async function setup({ ytdlpFails = false } = {}) {
       calls.push({ bin, args });
       if (bin === "yt-dlp") {
         if (ytdlpFails) return reject(Object.assign(new Error("fail"), { stderr: "ERROR: [Instagram] login required" }));
-        fs.copyFileSync(sample, args[args.indexOf("-o") + 1].replace("%(ext)s", "mp4"));
+        fs.copyFileSync(queue ? queue.shift() : sample, args[args.indexOf("-o") + 1].replace("%(ext)s", "mp4"));
         return resolve("");
       }
       execFile(bin, args, opts, (err, stdout, stderr) => (err ? reject(Object.assign(err, { stderr })) : resolve(stdout)));
@@ -87,6 +100,18 @@ test("adding a video downloads, compresses and serves it as a file", { skip: !ha
   await request(app).delete(`/api/videos/${created.body.id}`).set(auth).expect(204);
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(fs.existsSync(path.join(dir, "media", "videos", `${created.body.id}.mp4`)), false);
+});
+
+test("an audio-only download is retried with another format; odd heights compress", { skip: !hasFfmpeg && "ffmpeg not installed" }, async () => {
+  const { app, ingester, auth, calls } = await setup({ downloads: (d) => [audioOnlyClip(d), oddHeightClip(d)] });
+  await request(app).post("/api/videos").set(auth).send({ title: "Reel", url: IG }).expect(201);
+  await ingester.idle();
+  const [video] = (await request(app).get("/api/videos")).body;
+  assert.equal(video.media.status, "ready");
+  assert.equal(video.media.height, 718);
+  const formats = calls.filter((c) => c.bin === "yt-dlp").map((c) => c.args[c.args.indexOf("-f") + 1]);
+  assert.equal(formats.length, 2);
+  assert.notEqual(formats[0], formats[1]);
 });
 
 test("a failed download is recorded and can be retried by an admin", { skip: !hasFfmpeg && "ffmpeg not installed" }, async () => {

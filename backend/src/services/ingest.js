@@ -50,41 +50,82 @@ function createIngester({
 
   const setMedia = (id, media) => store.updateVideo(id, { media: { ...media, updatedAt: new Date().toISOString() } });
 
+  // Instagram lists some video formats with an "unknown" codec; yt-dlp
+  // rates those best, and the files it gets have no usable video track.
+  // So formats with a known H.264 codec come first, every download is
+  // checked for a video track, and the next selector is tried if it has none.
+  const FORMAT_ATTEMPTS = [
+    "bv[vcodec^=avc][height<=1080]+ba/b[vcodec^=avc][height<=1080]",
+    "bv*[height<=1080]+ba/b[height<=1080]/b",
+    "bv[vcodec!=none]+ba/bv[vcodec!=none]",
+    "b",
+  ];
+
   async function download(url, dir) {
     const auth = cookiesFromBrowser
       ? ["--cookies-from-browser", cookiesFromBrowser]
       : cookiesFile
         ? ["--cookies", cookiesFile]
         : [];
-    try {
-      await exec(
-      ytdlpBin,
-      [
-        "--no-warnings",
-        "--no-playlist",
-        "--no-progress",
-        ...auth,
-        "-f",
-        "bv*[height<=1080]+ba/b[height<=1080]/b",
-        "--merge-output-format",
-        "mp4",
-        "--ffmpeg-location",
-        ffmpegBin,
-        "-o",
-        path.join(dir, "source.%(ext)s"),
-        "--",
-        url,
-      ],
-      { timeout: timeoutMs },
+    let lastProblem;
+    for (const [i, format] of FORMAT_ATTEMPTS.entries()) {
+      const attemptDir = path.join(dir, `dl${i}`);
+      await fs.promises.mkdir(attemptDir, { recursive: true });
+      try {
+        await exec(
+          ytdlpBin,
+          [
+            "--no-warnings",
+            "--no-playlist",
+            "--no-progress",
+            ...auth,
+            "-f",
+            format,
+            "--merge-output-format",
+            "mp4",
+            "--ffmpeg-location",
+            ffmpegBin,
+            "-o",
+            path.join(attemptDir, "source.%(ext)s"),
+            "--",
+            url,
+          ],
+          { timeout: timeoutMs },
+        );
+      } catch (err) {
+        const e = classifyYtdlpError(err);
+        e.detail = tail(err.stderr || err.message, 2);
+        // A selector that matches nothing is worth another try; anything
+        // else (login, unavailable, network) will fail the same way again.
+        if (/requested format is not available/i.test(String(err.stderr)) && i < FORMAT_ATTEMPTS.length - 1) {
+          lastProblem = e;
+          continue;
+        }
+        throw e;
+      }
+      const files = (await fs.promises.readdir(attemptDir)).filter(
+        (f) => f.startsWith("source.") && !/\.(part|ytdl|temp)$/.test(f) && !/^source\.f\d+/.test(f),
       );
-    } catch (err) {
-      const e = classifyYtdlpError(err);
-      e.detail = String(err.stderr || err.message).trim().split("\n").pop();
-      throw e;
+      for (const f of files) {
+        const file = path.join(attemptDir, f);
+        if (await hasVideoStream(file)) return file;
+      }
+      lastProblem = new Error(`format "${format}" gave no video track`);
+      log.warn?.(`[ingest] ${url}: ${lastProblem.message}, trying another format`);
     }
-    const file = (await fs.promises.readdir(dir)).find((f) => f.startsWith("source."));
-    if (!file) throw new Error("yt-dlp produced no file");
-    return path.join(dir, file);
+    const e = new Error("Downloaded file has no video track.");
+    e.code = "NO_VIDEO_STREAM";
+    e.detail = lastProblem?.detail || lastProblem?.message;
+    throw e;
+  }
+
+  async function hasVideoStream(file) {
+    try {
+      const out = await exec(ffprobeBin, ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file], { timeout: 60_000 });
+      return /video/.test(out);
+    } catch {
+      return false;
+    }
   }
 
   async function transcode(src, dir) {
@@ -93,9 +134,15 @@ function createIngester({
     } catch (err) {
       const e = new Error("Could not compress the video.");
       e.code = "TRANSCODE_FAILED";
-      e.detail = String(err.stderr || err.message).trim().split("\n").pop();
+      e.detail = `${err.step || "compress"}: ${tail(err.stderr || err.message)}`;
       throw e;
     }
+  }
+
+  // ffmpeg's last line ("Error opening output files: Invalid argument") is a
+  // summary; the line that names the real cause comes just before it.
+  function tail(text, lines = 4) {
+    return String(text).trim().split(/\r?\n/).filter(Boolean).slice(-lines).join(" | ").slice(0, 600);
   }
 
   async function transcodeUnsafe(src, dir) {
@@ -106,7 +153,10 @@ function createIngester({
         "-hide_banner", "-loglevel", "error", "-y",
         "-i", src,
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", `scale=-2:'min(${maxHeight},ih)':flags=lanczos,format=yuv420p`,
+        // Height is forced even (libx264 + yuv420p refuse odd sizes), and the
+        // output is tagged as limited range so every encoder agrees on it.
+        "-vf", `scale=-2:'trunc(min(${maxHeight},ih)/2)*2':flags=lanczos:out_range=tv,format=yuv420p`,
+        "-color_range", "tv",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-profile:v", "high",
         "-c:a", "aac", "-b:a", "96k", "-ac", "2",
         "-movflags", "+faststart",
@@ -115,18 +165,44 @@ function createIngester({
       ],
       { timeout: timeoutMs },
     );
+
+    // The thumbnail is a nice-to-have: newer FFmpeg builds refuse to write a
+    // JPEG from limited-range video unless told to, so convert to full range,
+    // allow it explicitly, and if it still fails keep the video without one.
     const thumb = path.join(dir, "thumb.jpg");
     const grab = (at) =>
-      exec(ffmpegBin, ["-hide_banner", "-loglevel", "error", "-y", "-ss", at, "-i", out, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", thumb], { timeout: 60_000 });
-    await grab("1").catch(() => grab("0"));
-    if (!fs.existsSync(thumb)) await grab("0");
+      exec(
+        ffmpegBin,
+        [
+          "-hide_banner", "-loglevel", "error", "-y",
+          "-ss", at, "-i", out,
+          "-frames:v", "1",
+          "-vf", "scale=360:-2:out_range=full,format=yuvj420p",
+          "-strict", "unofficial",
+          "-q:v", "4",
+          thumb,
+        ],
+        { timeout: 60_000 },
+      );
+    let hasThumb = false;
+    for (const at of ["1", "0"]) {
+      try {
+        await grab(at);
+        if (fs.existsSync(thumb)) {
+          hasThumb = true;
+          break;
+        }
+      } catch (err) {
+        log.warn?.(`[ingest] thumbnail at ${at}s failed: ${tail(err.stderr || err.message)}`);
+      }
+    }
 
     const probe = JSON.parse(
       await exec(ffprobeBin, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration,size", "-of", "json", out], { timeout: 60_000 }),
     );
     return {
       out,
-      thumb,
+      thumb: hasThumb ? thumb : undefined,
       width: probe.streams?.[0]?.width,
       height: probe.streams?.[0]?.height,
       duration: Math.round(Number(probe.format?.duration) * 10) / 10 || undefined,
@@ -144,9 +220,9 @@ function createIngester({
       const src = await download(video.url, dir);
       const res = await transcode(src, dir);
       const videoKey = `videos/${id}.mp4`;
-      const thumbKey = `thumbs/${id}.jpg`;
+      const thumbKey = res.thumb ? `thumbs/${id}.jpg` : undefined;
       await storage.put(videoKey, res.out, "video/mp4");
-      await storage.put(thumbKey, res.thumb, "image/jpeg");
+      if (thumbKey) await storage.put(thumbKey, res.thumb, "image/jpeg");
       await setMedia(id, {
         status: "ready",
         key: videoKey,
