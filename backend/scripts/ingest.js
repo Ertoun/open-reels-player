@@ -74,6 +74,16 @@ async function main() {
   const videos = await store.listVideos();
   const count = (s) => videos.filter((v) => v.media?.status === s).length;
   console.log(`[ingest] done. ready: ${count("ready")}, failed: ${count("failed")}, not stored: ${videos.length - count("ready") - count("failed")}`);
+
+  const authFailures = videos.filter((v) => v.media?.error === "PLATFORM_AUTH").length;
+  if (authFailures) {
+    console.log(`
+[ingest] ${authFailures} video(s) were refused by the platform (login required or rate limit). Check:
+  - the browser is logged in to Instagram in its DEFAULT profile (or pass --browser "firefox:<profile>")
+  - the browser doesn't clear cookies when it closes
+  - on Windows, Chrome and Edge can't be read: use firefox (or brave, closed)
+  - if some videos worked and later ones failed, it's a rate limit: wait 15-30 min, rerun with --retry-failed`);
+  }
 }
 
 main()

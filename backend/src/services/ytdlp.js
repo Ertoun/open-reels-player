@@ -13,11 +13,12 @@ function classifyYtdlpError(err) {
   if (err.killed || err.signal === "SIGTERM") {
     return new HttpError(504, "TIMEOUT", "The platform took too long to answer.");
   }
-  if (/private|not available|unavailable|removed|deleted|does not exist|404/.test(text)) {
-    return new HttpError(404, "VIDEO_UNAVAILABLE", "This video is private, deleted or unavailable.");
-  }
+  // Checked first: Instagram's login/rate-limit message also says "not available".
   if (/login|cookies|rate-limit|rate limit|429|401|checkpoint|sign in/.test(text)) {
     return new HttpError(502, "PLATFORM_AUTH", "The platform refused the request (expired cookies or rate limit).");
+  }
+  if (/private|not available|unavailable|removed|deleted|does not exist|404/.test(text)) {
+    return new HttpError(404, "VIDEO_UNAVAILABLE", "This video is private, deleted or unavailable.");
   }
   if (/unsupported url/.test(text)) {
     return new HttpError(400, "UNSUPPORTED_HOST", "This link is not supported.");
