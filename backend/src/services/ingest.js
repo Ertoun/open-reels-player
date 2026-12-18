@@ -79,7 +79,7 @@ function createIngester({
       );
     } catch (err) {
       const e = classifyYtdlpError(err);
-      e.detail = String(err.stderr || err.message).trim().split("\n").pop();
+      e.detail = tail(err.stderr || err.message, 2);
       throw e;
     }
     const file = (await fs.promises.readdir(dir)).find((f) => f.startsWith("source."));
@@ -93,9 +93,15 @@ function createIngester({
     } catch (err) {
       const e = new Error("Could not compress the video.");
       e.code = "TRANSCODE_FAILED";
-      e.detail = String(err.stderr || err.message).trim().split("\n").pop();
+      e.detail = `${err.step || "compress"}: ${tail(err.stderr || err.message)}`;
       throw e;
     }
+  }
+
+  // ffmpeg's last line ("Error opening output files: Invalid argument") is a
+  // summary; the line that names the real cause comes just before it.
+  function tail(text, lines = 4) {
+    return String(text).trim().split(/\r?\n/).filter(Boolean).slice(-lines).join(" | ").slice(0, 600);
   }
 
   async function transcodeUnsafe(src, dir) {
@@ -106,7 +112,10 @@ function createIngester({
         "-hide_banner", "-loglevel", "error", "-y",
         "-i", src,
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", `scale=-2:'min(${maxHeight},ih)':flags=lanczos,format=yuv420p`,
+        // Height is forced even (libx264 + yuv420p refuse odd sizes), and the
+        // output is tagged as limited range so every encoder agrees on it.
+        "-vf", `scale=-2:'trunc(min(${maxHeight},ih)/2)*2':flags=lanczos:out_range=tv,format=yuv420p`,
+        "-color_range", "tv",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-profile:v", "high",
         "-c:a", "aac", "-b:a", "96k", "-ac", "2",
         "-movflags", "+faststart",
@@ -115,18 +124,44 @@ function createIngester({
       ],
       { timeout: timeoutMs },
     );
+
+    // The thumbnail is a nice-to-have: newer FFmpeg builds refuse to write a
+    // JPEG from limited-range video unless told to, so convert to full range,
+    // allow it explicitly, and if it still fails keep the video without one.
     const thumb = path.join(dir, "thumb.jpg");
     const grab = (at) =>
-      exec(ffmpegBin, ["-hide_banner", "-loglevel", "error", "-y", "-ss", at, "-i", out, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", thumb], { timeout: 60_000 });
-    await grab("1").catch(() => grab("0"));
-    if (!fs.existsSync(thumb)) await grab("0");
+      exec(
+        ffmpegBin,
+        [
+          "-hide_banner", "-loglevel", "error", "-y",
+          "-ss", at, "-i", out,
+          "-frames:v", "1",
+          "-vf", "scale=360:-2:out_range=full,format=yuvj420p",
+          "-strict", "unofficial",
+          "-q:v", "4",
+          thumb,
+        ],
+        { timeout: 60_000 },
+      );
+    let hasThumb = false;
+    for (const at of ["1", "0"]) {
+      try {
+        await grab(at);
+        if (fs.existsSync(thumb)) {
+          hasThumb = true;
+          break;
+        }
+      } catch (err) {
+        log.warn?.(`[ingest] thumbnail at ${at}s failed: ${tail(err.stderr || err.message)}`);
+      }
+    }
 
     const probe = JSON.parse(
       await exec(ffprobeBin, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration,size", "-of", "json", out], { timeout: 60_000 }),
     );
     return {
       out,
-      thumb,
+      thumb: hasThumb ? thumb : undefined,
       width: probe.streams?.[0]?.width,
       height: probe.streams?.[0]?.height,
       duration: Math.round(Number(probe.format?.duration) * 10) / 10 || undefined,
@@ -144,9 +179,9 @@ function createIngester({
       const src = await download(video.url, dir);
       const res = await transcode(src, dir);
       const videoKey = `videos/${id}.mp4`;
-      const thumbKey = `thumbs/${id}.jpg`;
+      const thumbKey = res.thumb ? `thumbs/${id}.jpg` : undefined;
       await storage.put(videoKey, res.out, "video/mp4");
-      await storage.put(thumbKey, res.thumb, "image/jpeg");
+      if (thumbKey) await storage.put(thumbKey, res.thumb, "image/jpeg");
       await setMedia(id, {
         status: "ready",
         key: videoKey,
