@@ -50,41 +50,82 @@ function createIngester({
 
   const setMedia = (id, media) => store.updateVideo(id, { media: { ...media, updatedAt: new Date().toISOString() } });
 
+  // Instagram sometimes lists audio-only streams without codec info, so the
+  // first selector can pick audio twice and produce a file with no picture.
+  // Each download is checked for a video track; if there is none the next
+  // selector is tried.
+  const FORMAT_ATTEMPTS = [
+    "bv*[height<=1080]+ba/b[height<=1080]/b",
+    "b[vcodec!=none]/b",
+    "bv[vcodec!=none]+ba/bv[vcodec!=none]",
+    "bv[ext=mp4]+ba/bv[ext=mp4]",
+  ];
+
   async function download(url, dir) {
     const auth = cookiesFromBrowser
       ? ["--cookies-from-browser", cookiesFromBrowser]
       : cookiesFile
         ? ["--cookies", cookiesFile]
         : [];
-    try {
-      await exec(
-      ytdlpBin,
-      [
-        "--no-warnings",
-        "--no-playlist",
-        "--no-progress",
-        ...auth,
-        "-f",
-        "bv*[height<=1080]+ba/b[height<=1080]/b",
-        "--merge-output-format",
-        "mp4",
-        "--ffmpeg-location",
-        ffmpegBin,
-        "-o",
-        path.join(dir, "source.%(ext)s"),
-        "--",
-        url,
-      ],
-      { timeout: timeoutMs },
+    let lastProblem;
+    for (const [i, format] of FORMAT_ATTEMPTS.entries()) {
+      const attemptDir = path.join(dir, `dl${i}`);
+      await fs.promises.mkdir(attemptDir, { recursive: true });
+      try {
+        await exec(
+          ytdlpBin,
+          [
+            "--no-warnings",
+            "--no-playlist",
+            "--no-progress",
+            ...auth,
+            "-f",
+            format,
+            "--merge-output-format",
+            "mp4",
+            "--ffmpeg-location",
+            ffmpegBin,
+            "-o",
+            path.join(attemptDir, "source.%(ext)s"),
+            "--",
+            url,
+          ],
+          { timeout: timeoutMs },
+        );
+      } catch (err) {
+        const e = classifyYtdlpError(err);
+        e.detail = tail(err.stderr || err.message, 2);
+        // A selector that matches nothing is worth another try; anything
+        // else (login, unavailable, network) will fail the same way again.
+        if (/requested format is not available/i.test(String(err.stderr)) && i < FORMAT_ATTEMPTS.length - 1) {
+          lastProblem = e;
+          continue;
+        }
+        throw e;
+      }
+      const files = (await fs.promises.readdir(attemptDir)).filter(
+        (f) => f.startsWith("source.") && !/\.(part|ytdl|temp)$/.test(f) && !/^source\.f\d+/.test(f),
       );
-    } catch (err) {
-      const e = classifyYtdlpError(err);
-      e.detail = tail(err.stderr || err.message, 2);
-      throw e;
+      for (const f of files) {
+        const file = path.join(attemptDir, f);
+        if (await hasVideoStream(file)) return file;
+      }
+      lastProblem = new Error(`format "${format}" gave no video track`);
+      log.warn?.(`[ingest] ${url}: ${lastProblem.message}, trying another format`);
     }
-    const file = (await fs.promises.readdir(dir)).find((f) => f.startsWith("source."));
-    if (!file) throw new Error("yt-dlp produced no file");
-    return path.join(dir, file);
+    const e = new Error("Downloaded file has no video track.");
+    e.code = "NO_VIDEO_STREAM";
+    e.detail = lastProblem?.detail || lastProblem?.message;
+    throw e;
+  }
+
+  async function hasVideoStream(file) {
+    try {
+      const out = await exec(ffprobeBin, ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file], { timeout: 60_000 });
+      return /video/.test(out);
+    } catch {
+      return false;
+    }
   }
 
   async function transcode(src, dir) {
